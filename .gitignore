@@ -1,0 +1,7 @@
+bin/
+obj/
+vendor/
+install_to_steam.sh
+*.user
+*.suo
+.vs/
