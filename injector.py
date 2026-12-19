@@ -3,6 +3,8 @@
 Casualties: Unknown Mod Menu — Linux / Steam Proton / Omarchy (Wayland + Hyprland) Injector & Launcher.
 """
 
+import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -13,6 +15,8 @@ import zipfile
 from pathlib import Path
 
 APP_ID = "4576490"
+MOD_VERSION = "1.1.0"
+APP_SHORTCUT_NAME = "Casualties Unknown Mod Menu"
 SCRIPT_DIR = Path(__file__).resolve().parent
 VENDOR_BEPINEX_ZIP = SCRIPT_DIR / "vendor/BepInEx_win_x64_5.4.23.2.zip"
 BEPINEX_URL = "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.2/BepInEx_win_x64_5.4.23.2.zip"
@@ -118,6 +122,38 @@ def check_steam_launch_options() -> tuple[bool, str]:
     return False, "WINEDLLOVERRIDES not detected in localconfig.vdf"
 
 
+def check_proton_mapping() -> tuple[bool, str]:
+    steam_roots = [
+        Path.home() / ".local/share/Steam",
+        Path.home() / ".steam/steam",
+        Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    ]
+    for root in steam_roots:
+        cfg = root / "config/config.vdf"
+        if not cfg.is_file():
+            continue
+        text = cfg.read_text(errors="ignore")
+        m_map = re.search(
+            rf'"{APP_ID}"\s*\{{\s*"name"\s*"([^"]+)"',
+            text,
+            re.MULTILINE,
+        )
+        if not m_map:
+            return True, "Steam default Proton"
+        tool = m_map.group(1)
+        installed = set()
+        compat_dir = root / "compatibilitytools.d"
+        if compat_dir.is_dir():
+            installed.update(p.name for p in compat_dir.iterdir() if p.is_dir())
+        common_dir = root / "steamapps/common"
+        if common_dir.is_dir():
+            installed.update(p.name for p in common_dir.iterdir() if p.is_dir() and "proton" in p.name.lower())
+        if tool in installed or tool.startswith("proton_"):
+            return True, tool
+        return False, f"MISSING '{tool}' (switch in Steam Compatibility)"
+    return True, "Steam config not found"
+
+
 def copy_to_wayland_clipboard(text: str) -> bool:
     if shutil.which("wl-copy"):
         p = subprocess.run(["wl-copy"], input=text.encode(), stderr=subprocess.DEVNULL)
@@ -176,6 +212,59 @@ def uninstall_all() -> tuple[bool, str]:
     return True, "Removed: " + ", ".join(removed)
 
 
+def register_shortcut() -> tuple[bool, str]:
+    cli_bin = Path.home() / ".local/bin/cu-mod"
+    launcher = cli_bin if cli_bin.is_file() else (SCRIPT_DIR / "launch_injector.sh")
+    if shutil.which("omarchy"):
+        res = subprocess.run(
+            ["omarchy", "tui", "install", APP_SHORTCUT_NAME, str(launcher), "float", "utilities-terminal"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode == 0:
+            return True, f"Registered Omarchy TUI shortcut '{APP_SHORTCUT_NAME}' -> {launcher}"
+        return False, f"omarchy tui install failed: {res.stderr.strip() or res.stdout.strip()}"
+
+    apps_dir = Path.home() / ".local/share/applications"
+    apps_dir.mkdir(parents=True, exist_ok=True)
+    desktop_file = apps_dir / "casualties-unknown-mod-menu.desktop"
+    desktop_file.write_text(
+        "[Desktop Entry]\n"
+        f"Version={MOD_VERSION}\n"
+        f"Name={APP_SHORTCUT_NAME}\n"
+        "Comment=Casualties: Unknown Mod Menu CLI Installer & Runner\n"
+        f"Exec={launcher}\n"
+        "Terminal=true\n"
+        "Type=Application\n"
+        "Icon=utilities-terminal\n"
+        "Categories=Game;Utility;\n"
+    )
+    return True, f"Created desktop shortcut: {desktop_file}"
+
+
+def read_bepinex_log(tail_lines: int = 40) -> tuple[bool, str]:
+    if not BEPINEX_LOG.is_file():
+        return False, f"No BepInEx log found at {BEPINEX_LOG}"
+    lines = BEPINEX_LOG.read_text(errors="ignore").splitlines()
+    return True, "\n".join(lines[-tail_lines:])
+
+
+def launch_game_vanilla() -> tuple[bool, str]:
+    disable_injector()
+    if is_game_running():
+        return True, "Game is already running (restart to apply vanilla mode)."
+    if not shutil.which("steam"):
+        return False, "steam binary not found on PATH."
+    subprocess.Popen(
+        ["steam", "-applaunch", APP_ID],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return True, f"Launched Steam AppID {APP_ID} (Casualties: Unknown) in vanilla mode."
+
+
 def launch_game_with_mod() -> tuple[bool, str]:
     ok, msg = install_and_arm()
     if not ok:
@@ -205,10 +294,11 @@ def print_banner(status_msg: str = ""):
     armed = is_doorstop_enabled()
     dll_ok = PLUGIN_DEST_DLL.is_file()
     opt_ok, opt_note = check_steam_launch_options()
+    proton_ok, proton_note = check_proton_mapping()
 
     w = 68
     print(f"{DARK_RED}┌{'─' * (w - 2)}┐{R}")
-    title = " CASUALTIES: UNKNOWN MOD MENU // PROTON INJECTOR "
+    title = f" CASUALTIES: UNKNOWN MOD MENU v{MOD_VERSION} // RUNNER "
     pad = (w - 2 - len(title))
     print(f"{DARK_RED}│{R}{BG_RED}{BOLD}{title}{' ' * max(0, pad)}{R}{DARK_RED}│{R}")
     print(f"{DARK_RED}├{'─' * (w - 2)}┤{R}")
@@ -217,12 +307,15 @@ def print_banner(status_msg: str = ""):
     print(f"{DARK_RED}│{R} {GRAY}Process   :{R} {GREEN + 'RUNNING' if running else GRAY + 'Not running'}{R}")
     print(f"{DARK_RED}│{R} {GRAY}BepInEx   :{R} {GREEN + 'Installed' if bep else YELLOW + 'Not installed'}{R}  {GRAY}Doorstop:{R} {GREEN + 'ARMED' if armed else RED + 'DISABLED'}{R}")
     print(f"{DARK_RED}│{R} {GRAY}Mod DLL   :{R} {GREEN + 'Installed' if dll_ok else YELLOW + 'Not installed'}{R}")
+    print(f"{DARK_RED}│{R} {GRAY}Proton    :{R} {GREEN if proton_ok else RED}{proton_note}{R}")
     print(f"{DARK_RED}│{R} {GRAY}Steam Opt :{R} {GREEN + 'OK' if opt_ok else YELLOW + 'SET IN STEAM'}{R} {GRAY}({opt_note}){R}")
     print(f"{DARK_RED}├{'─' * (w - 2)}┤{R}")
-    print(f"{DARK_RED}│{R} {RED}[1]{R} {BOLD}{WHITE}Install the menu{R}")
+    print(f"{DARK_RED}│{R} {RED}[1]{R} {BOLD}{WHITE}Install / update the menu{R}")
     print(f"{DARK_RED}│{R} {RED}[2]{R} {BOLD}{WHITE}Run the game and menu{R}")
+    print(f"{DARK_RED}│{R} {RED}[3]{R} {BOLD}{WHITE}Run the game (vanilla){R}")
     print(f"{DARK_RED}├{'─' * (w - 2)}┤{R}")
-    print(f"{DARK_RED}│{R} {GRAY}[K] Reset keybind  [V] Vanilla mode  [C] Copy Steam opt  [Q] Quit{R}")
+    print(f"{DARK_RED}│{R} {GRAY}[K] Reset keybind  [V] Disable mod  [U] Uninstall  [L] Log{R}")
+    print(f"{DARK_RED}│{R} {GRAY}[S] Reinstall shortcut  [C] Copy Steam opt  [Q] Quit{R}")
     print(f"{DARK_RED}├{'─' * (w - 2)}┤{R}")
     print(f"{DARK_RED}│{R} {GRAY}Steam Launch Option:{R} {WHITE}{LAUNCH_OPT}{R}")
     print(f"{DARK_RED}└{'─' * (w - 2)}┘{R}")
@@ -231,11 +324,11 @@ def print_banner(status_msg: str = ""):
 
 
 def interactive_loop():
-    status = "Ready. Pick [1] to install/update or [2] to run the game and menu."
+    status = "Ready. Pick [1] install/update, [2] run with menu, or [3] vanilla."
     while True:
         print_banner(status)
         try:
-            choice = input(f"\n{RED}Select [1/2] > {R}").strip().lower()
+            choice = input(f"\n{RED}Select [1/2/3] > {R}").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print()
             return
@@ -244,10 +337,21 @@ def interactive_loop():
             _, status = install_and_arm()
         elif choice == "2":
             _, status = launch_game_with_mod()
+        elif choice == "3":
+            _, status = launch_game_vanilla()
         elif choice == "k":
             _, status = reset_keybind()
         elif choice == "v":
             _, status = disable_injector()
+        elif choice == "u":
+            _, status = uninstall_all()
+        elif choice == "s":
+            _, status = register_shortcut()
+        elif choice == "l":
+            ok, log_text = read_bepinex_log(30)
+            print("\n" + log_text + "\n")
+            input(f"{GRAY}Press Enter to return...{R}")
+            status = "Displayed BepInEx log." if ok else log_text
         elif choice == "c":
             if copy_to_wayland_clipboard(LAUNCH_OPT):
                 status = f"Copied to Wayland clipboard: {LAUNCH_OPT}"
@@ -259,7 +363,27 @@ def interactive_loop():
             status = f"Unknown option '{choice}'."
 
 
+def format_status() -> str:
+    dll_hash = "missing"
+    if PLUGIN_DEST_DLL.is_file():
+        dll_hash = hashlib.sha256(PLUGIN_DEST_DLL.read_bytes()).hexdigest()[:12]
+    opt_ok, opt_note = check_steam_launch_options()
+    proton_ok, proton_note = check_proton_mapping()
+    return (
+        f"mod_version={MOD_VERSION} "
+        f"game_dir={GAME_DIR.is_dir()} "
+        f"bepinex={is_bepinex_installed()} "
+        f"armed={is_doorstop_enabled()} "
+        f"dll={PLUGIN_DEST_DLL.is_file()} "
+        f"dll_sha256={dll_hash} "
+        f"proton_ok={proton_ok} ({proton_note}) "
+        f"steam_opt={opt_ok} ({opt_note}) "
+        f"running={is_game_running()}"
+    )
+
+
 def main():
+    # Legacy flag compatibility
     if "--install" in sys.argv:
         ok, msg = install_and_arm()
         print(msg)
@@ -269,9 +393,52 @@ def main():
         print(msg)
         sys.exit(0 if ok else 1)
     if "--status" in sys.argv:
-        print(f"game_dir={GAME_DIR.is_dir()} bepinex={is_bepinex_installed()} armed={is_doorstop_enabled()} dll={PLUGIN_DEST_DLL.is_file()} running={is_game_running()}")
+        print(format_status())
         sys.exit(0)
-    interactive_loop()
+
+    parser = argparse.ArgumentParser(
+        prog="cu-mod",
+        description=f"Casualties: Unknown Mod Menu v{MOD_VERSION} — CLI Installer & Runner",
+    )
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("install", help="Install/update BepInEx and the mod DLL, and arm Doorstop")
+    sub.add_parser("run", help="Ensure mod is installed/armed and launch Casualties: Unknown via Steam")
+    p_van = sub.add_parser("vanilla", help="Disable Doorstop (and optionally launch vanilla with --launch)")
+    p_van.add_argument("--launch", action="store_true", help="Also launch the game in vanilla mode")
+    sub.add_parser("status", help="Show current installation, Doorstop, DLL hash, and process status")
+    sub.add_parser("log", help="Print the tail of BepInEx/LogOutput.log")
+    sub.add_parser("reset-keybind", help="Reset the first-run menu keybind prompt")
+    sub.add_parser("shortcut", help="Create or refresh the desktop / Omarchy application shortcut")
+    sub.add_parser("uninstall", help="Remove BepInEx and the mod menu from the game directory")
+
+    args = parser.parse_args()
+    if args.command is None:
+        interactive_loop()
+        return
+
+    if args.command == "install":
+        ok, msg = install_and_arm()
+    elif args.command == "run":
+        ok, msg = launch_game_with_mod()
+    elif args.command == "vanilla":
+        ok, msg = launch_game_vanilla() if args.launch else disable_injector()
+    elif args.command == "status":
+        print(format_status())
+        sys.exit(0)
+    elif args.command == "log":
+        ok, msg = read_bepinex_log(60)
+    elif args.command == "reset-keybind":
+        ok, msg = reset_keybind()
+    elif args.command == "shortcut":
+        ok, msg = register_shortcut()
+    elif args.command == "uninstall":
+        ok, msg = uninstall_all()
+    else:
+        parser.print_help()
+        sys.exit(1)
+
+    print(msg)
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

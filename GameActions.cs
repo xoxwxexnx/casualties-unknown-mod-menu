@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Steamworks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,10 +9,11 @@ namespace CasualtiesUnknownModMenu
 {
     public static class GameActions
     {
+        // Fallback list verified against Steam UserGameStatsSchema_4576490.bin (40 achievements, v1.1.0)
         private static readonly string[] AllAchievementIds = new string[]
         {
-            "BIOPOD", "CENTEROFATTENTION", "CERTAINTYOFSTEEL",
-            "CHARWIN0", "CHARWIN1", "CHARWIN2", "CHARWIN3", "CHARWIN4",
+            "AINTTHATAKICKTOTHEHEAD", "BIOPOD", "CENTEROFATTENTION",
+            "CERTAINTYOFSTEEL", "CHARWIN0", "CHARWIN1", "CHARWIN2",
             "COMPANYSWORST", "CONSEQUENCES", "CONSOLATIONPRIZE",
             "DEADMANWALKING", "EXPECTEDOUTCOME", "EXPRESSROUTE",
             "GOODASNEW", "GRADUATE", "HEAVYMETAL", "HOARDER",
@@ -20,8 +22,8 @@ namespace CasualtiesUnknownModMenu
             "NEURALENHANCEMENT", "NOTACAREINTHEWORLD", "PACIFIST",
             "PLAYINGWITHFIRE", "READINGCOMPREHENSION", "REALSUCKUP",
             "ROUNDANDROUNDWEGO", "SURVIVALVETERAN", "THERMALCAMOUFLAGE",
-            "TOBECONTINUED", "TOPOFTHEFOODCHAIN", "TRANSHUMANIST",
-            "WHATHAVEIDONE", "WRONGWAY"
+            "TISBUTASCRATCH", "TOBECONTINUED", "TOPOFTHEFOODCHAIN",
+            "TRANSHUMANIST", "WHATHAVEIDONE", "WRONGWAY"
         };
 
         public static Body GetPlayerBody()
@@ -147,6 +149,9 @@ namespace CasualtiesUnknownModMenu
             body.traumaAmount = 0f;
             body.brainGrowSickness = 0f;
             body.hearingLoss = 0f;
+            body.venomCurrent = 0f;
+            body.venomTotal = 0f;
+            body.barotrauma = 0f;
             body.disfigured = false;
             body.eyeGone = false;
             body.bothEyesGone = false;
@@ -161,6 +166,7 @@ namespace CasualtiesUnknownModMenu
                     limb.muscleHealth = 100f;
                     limb.bleedAmount = 0f;
                     limb.pain = 0f;
+                    limb.shrapnel = 0;
                     limb.infected = false;
                     limb.infectionAmount = 0f;
                     limb.broken = false;
@@ -203,6 +209,7 @@ namespace CasualtiesUnknownModMenu
                     if (limb == null) continue;
                     limb.bleedAmount = 0f;
                     limb.pain = 0f;
+                    limb.shrapnel = 0;
                 }
             }
         }
@@ -536,20 +543,56 @@ namespace CasualtiesUnknownModMenu
         public static void UnlockAllSteamAchievements()
         {
             SteamManager.disableAchievements = false;
-            int unlocked = 0;
-            foreach (string ach in AllAchievementIds)
+
+            HashSet<string> ids = new HashSet<string>(AllAchievementIds, StringComparer.Ordinal);
+            try
             {
-                try
+                uint steamCount = SteamUserStats.GetNumAchievements();
+                for (uint i = 0; i < steamCount; i++)
                 {
-                    SteamManager.TryUnlockAchievement(ach, true);
-                    unlocked++;
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Log.LogWarning($"UnlockAchievement({ach}) failed: {ex.Message}");
+                    string name = SteamUserStats.GetAchievementName(i);
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        ids.Add(name);
+                    }
                 }
             }
-            ModState.SetStatus($"Triggered unlock for {unlocked} Steam achievements.");
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning($"SteamUserStats.GetNumAchievements failed (using fallback list): {ex.Message}");
+            }
+
+            int setCount = 0;
+            bool stored = false;
+            try
+            {
+                foreach (string ach in ids)
+                {
+                    if (SteamUserStats.SetAchievement(ach))
+                    {
+                        setCount++;
+                    }
+                }
+                stored = SteamUserStats.StoreStats();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning($"Direct SteamUserStats unlock failed, falling back to SteamManager: {ex.Message}");
+                foreach (string ach in ids)
+                {
+                    try
+                    {
+                        SteamManager.TryUnlockAchievement(ach, true);
+                        setCount++;
+                    }
+                    catch (Exception inner)
+                    {
+                        Plugin.Log.LogWarning($"UnlockAchievement({ach}) failed: {inner.Message}");
+                    }
+                }
+            }
+
+            ModState.SetStatus($"Unlocked {setCount}/{ids.Count} Steam achievements (StoreStats={stored}).");
         }
     }
 }

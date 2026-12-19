@@ -12,7 +12,7 @@ namespace CasualtiesUnknownModMenu
     {
         public const string PluginGuid = "com.casualtiesunknown.modmenu";
         public const string PluginName = "Casualties: Unknown Mod Menu";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.1.0";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<KeyCode> MenuToggleKey;
@@ -43,7 +43,7 @@ namespace CasualtiesUnknownModMenu
             try
             {
                 _harmony.PatchAll(typeof(Patches));
-                Log.LogInfo($"{PluginName} v{PluginVersion} loaded and Harmony patches applied.");
+                Log.LogInfo($"{PluginName} v{PluginVersion} loaded (game v{Application.version}) and Harmony patches applied.");
             }
             catch (Exception ex)
             {

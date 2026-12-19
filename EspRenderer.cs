@@ -76,7 +76,9 @@ namespace CasualtiesUnknownModMenu
                         b.GetComponent<GunmineScript>() != null ||
                         b.GetComponent<BearTrap>() != null ||
                         b.GetComponent<SpikeStabberScript>() != null ||
-                        b.GetComponent<FanTrap>() != null;
+                        b.GetComponent<FanTrap>() != null ||
+                        b.GetComponent<SawbladeScript>() != null ||
+                        b.GetComponent<CactusScript>() != null;
 
                     if (isHostile)
                     {

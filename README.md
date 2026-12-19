@@ -14,7 +14,17 @@ Then in Steam, right-click **Casualties: Unknown → Properties → Launch Optio
 WINEDLLOVERRIDES="winhttp=n,b" %command%
 ```
 
-Open **Casualties Unknown Injector** from your app launcher (Quickshell on Omarchy) and pick `[2] Run the game and menu`.
+Open **Casualties Unknown Mod Menu** from your app launcher (Quickshell on Omarchy) or run the CLI directly:
+
+```bash
+cu-mod          # Interactive TUI runner
+cu-mod run      # Ensure BepInEx + v1.1.0 DLL are armed and launch via Steam
+cu-mod install  # Install/update BepInEx and the mod DLL
+cu-mod vanilla  # Disable Doorstop (add --launch to start vanilla)
+cu-mod status   # Check game, BepInEx, Doorstop, DLL hash, and Steam option
+cu-mod log      # Print latest BepInEx/LogOutput.log
+cu-mod shortcut # Re-register the desktop / Omarchy application shortcut
+```
 
 ## Features
 - Sharp-cornered dark & red IMGUI menu with Linusware-style top category bar (`PLAYER`, `MOVEMENT`, `ITEMS`, `WORLD / ESP`, `UNLOCKS`, `SETTINGS`)

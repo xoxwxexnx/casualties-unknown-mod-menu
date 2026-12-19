@@ -13,7 +13,11 @@ BASE_URL="${BASE_URL:-https://raw.githubusercontent.com/xoxwxexnx/casualties-unk
 
 BEPINEX_URL="https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.2/BepInEx_win_x64_5.4.23.2.zip"
 INSTALL_DIR="$HOME/.local/share/casualties-unknown-mod-menu"
+CLI_BIN_DIR="$HOME/.local/bin"
+CLI_BIN="$CLI_BIN_DIR/cu-mod"
+APP_NAME="Casualties Unknown Mod Menu"
 LAUNCH_OPT='WINEDLLOVERRIDES="winhttp=n,b" %command%'
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 
 RED='\033[0;31m'
 WHITE='\033[1;37m'
@@ -70,13 +74,23 @@ main() {
     fi
     log "Found game: $GAME_DIR"
 
-    mkdir -p "$INSTALL_DIR/dist" "$INSTALL_DIR/vendor"
+    mkdir -p "$INSTALL_DIR/dist" "$INSTALL_DIR/vendor" "$CLI_BIN_DIR"
 
-    log "Downloading mod menu DLL and injector from $BASE_URL ..."
-    curl -fsSL "$BASE_URL/dist/CasualtiesUnknownModMenu.dll" -o "$INSTALL_DIR/dist/CasualtiesUnknownModMenu.dll"
-    curl -fsSL "$BASE_URL/injector.py" -o "$INSTALL_DIR/injector.py"
-    curl -fsSL "$BASE_URL/launch_injector.sh" -o "$INSTALL_DIR/launch_injector.sh"
+    if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/dist/CasualtiesUnknownModMenu.dll" ] && [ -f "$SCRIPT_DIR/injector.py" ]; then
+        log "Installing mod menu DLL and CLI runner from local checkout ($SCRIPT_DIR)..."
+        cp -f "$SCRIPT_DIR/dist/CasualtiesUnknownModMenu.dll" "$INSTALL_DIR/dist/CasualtiesUnknownModMenu.dll"
+        cp -f "$SCRIPT_DIR/injector.py" "$INSTALL_DIR/injector.py"
+        cp -f "$SCRIPT_DIR/launch_injector.sh" "$INSTALL_DIR/launch_injector.sh"
+    else
+        log "Downloading mod menu DLL and CLI runner from $BASE_URL ..."
+        curl -fsSL "$BASE_URL/dist/CasualtiesUnknownModMenu.dll" -o "$INSTALL_DIR/dist/CasualtiesUnknownModMenu.dll"
+        curl -fsSL "$BASE_URL/injector.py" -o "$INSTALL_DIR/injector.py"
+        curl -fsSL "$BASE_URL/launch_injector.sh" -o "$INSTALL_DIR/launch_injector.sh"
+    fi
     chmod +x "$INSTALL_DIR/injector.py" "$INSTALL_DIR/launch_injector.sh"
+
+    ln -sfn "$INSTALL_DIR/launch_injector.sh" "$CLI_BIN"
+    log "Installed CLI runner command: $CLI_BIN"
 
     if [ ! -f "$GAME_DIR/winhttp.dll" ] || [ ! -d "$GAME_DIR/BepInEx/core" ]; then
         log "Downloading and installing BepInEx 5.4.23.2 (win_x64)..."
@@ -93,17 +107,17 @@ main() {
     log "Installed plugin DLL into $GAME_DIR/BepInEx/plugins/CasualtiesUnknownModMenu/"
 
     if command -v omarchy >/dev/null 2>&1; then
-        log "Detected Omarchy — registering Quickshell / Hyprland floating shortcut..."
-        omarchy tui install "Casualties Unknown Injector" "$INSTALL_DIR/launch_injector.sh" float utilities-terminal
+        log "Detected Omarchy — registering floating TUI application shortcut ('$APP_NAME')..."
+        omarchy tui install "$APP_NAME" "$CLI_BIN" float utilities-terminal
     else
-        log "Registering desktop application shortcut..."
+        log "Registering desktop application shortcut ('$APP_NAME')..."
         mkdir -p "$HOME/.local/share/applications"
-        cat > "$HOME/.local/share/applications/casualties-unknown-injector.desktop" <<EOF
+        cat > "$HOME/.local/share/applications/casualties-unknown-mod-menu.desktop" <<EOF
 [Desktop Entry]
-Version=1.0
-Name=Casualties Unknown Injector
-Comment=Casualties: Unknown Mod Menu Injector
-Exec=$INSTALL_DIR/launch_injector.sh
+Version=1.1.0
+Name=$APP_NAME
+Comment=Casualties: Unknown Mod Menu CLI Installer & Runner
+Exec=$CLI_BIN
 Terminal=true
 Type=Application
 Icon=utilities-terminal
@@ -116,9 +130,10 @@ EOF
     fi
 
     printf "\n${GREEN}Installation complete.${NC}\n"
+    printf "${GRAY}CLI usage:${NC} ${WHITE}cu-mod${NC} (TUI), ${WHITE}cu-mod run${NC}, ${WHITE}cu-mod install${NC}, ${WHITE}cu-mod status${NC}, ${WHITE}cu-mod log${NC}\n"
+    printf "${GRAY}App launcher:${NC} ${WHITE}%s${NC}\n" "$APP_NAME"
     printf "${GRAY}Set this once in Steam -> Casualties: Unknown -> Properties -> Launch Options:${NC}\n"
     printf "  ${WHITE}%s${NC}\n\n" "$LAUNCH_OPT"
-    printf "${GRAY}Then launch 'Casualties Unknown Injector' from your app launcher (or run %s/launch_injector.sh).${NC}\n" "$INSTALL_DIR"
 }
 
 main "$@"
